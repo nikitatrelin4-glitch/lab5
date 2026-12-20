@@ -1,0 +1,62 @@
+name: Automated UI Tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      simulate_failure:
+        description: "Включить демонстрацию ошибочного CI-запуска (для задания 11)"
+        required: false
+        type: boolean
+        default: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Install Playwright browser
+        run: python -m playwright install --with-deps chromium
+
+      - name: Run automated UI tests
+        run: |
+          mkdir -p artifacts
+          python -m pytest -v --junitxml=artifacts/junit-results.xml
+
+      # This step is disabled by default. Run workflow_dispatch with
+      # simulate_failure=true to demonstrate a red CI result safely.
+      - name: Demonstrate expected CI failure (manual exercise only)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.simulate_failure }}
+        run: |
+          cat > artifacts/test_intentional_failure.py <<'PY'
+          from playwright.sync_api import expect
+
+          def test_wrong_expected_url_for_ci_demo(page):
+              page.goto("https://www.saucedemo.com/")
+              page.locator('[data-test="username"]').fill("standard_user")
+              page.locator('[data-test="password"]').fill("secret_sauce")
+              page.locator('[data-test="login-button"]').click()
+              expect(page).to_have_url("https://www.saucedemo.com/incorrect.html")
+          PY
+          python -m pytest -v artifacts/test_intentional_failure.py
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pytest-results
+          path: artifacts/
+          if-no-files-found: ignore
